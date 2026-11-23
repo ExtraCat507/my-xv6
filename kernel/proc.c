@@ -269,7 +269,7 @@ kfork(void)
 
   // Copy user memory from parent to child.
   // step 1. Just give np a pagetable of its parent.
-  np->pagetable = p -> pagetable;
+  np->pagetable = p->pagetable;
   np->sz = p->sz;
 
   // copy saved user registers.
