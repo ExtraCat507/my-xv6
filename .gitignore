@@ -18,3 +18,5 @@ compile_commands.events.json
 
 # Python
 __pycache__/
+
+.zed
