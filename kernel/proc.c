@@ -268,8 +268,11 @@ kfork(void)
   }
 
   // Copy user memory from parent to child.
-  // step 1. Just give np a pagetable of its parent.
-  np->pagetable = p->pagetable;
+  if (uvmcopy(p->pagetable, np->pagetable, p->sz) < 0) {
+    freeproc(np);
+    release(&np->lock);
+    return -1;
+  }
   np->sz = p->sz;
 
   // copy saved user registers.
