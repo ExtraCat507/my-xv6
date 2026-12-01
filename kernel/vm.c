@@ -308,22 +308,61 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
       continue; // page table entry hasn't been allocated
     if ((*pte & PTE_V) == 0)
       continue; // physical page hasn't been allocated
+
+    if(*pte & PTE_W){
+      *pte = *pte & ~PTE_W; // Stage 2. Fault on write
+      *pte = *pte | PTE_COW; // Stage 3. Turned on CoW
+    }
+
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
     if ((mem = kalloc()) == 0)
       goto err;
-    memmove(mem, (char *)pa, PGSIZE);
+    //memmove(mem, (char *)pa, PGSIZE);
+    refinc(pa);
     if (mappages(new, i, PGSIZE, (uint64)mem, flags) != 0) {
       kfree(mem);
       goto err;
     }
   }
+  sfence_vma();
   return 0;
 
 err:
   uvmunmap(new, 0, i / PGSIZE, 1);
+  sfence_vma();
   return -1;
 }
+
+int
+cowfault(pagetable_t pagetable, uint64 va)
+{
+  if (va >= MAXVA)
+    return -1;
+
+  va = PGROUNDDOWN(va);
+  pte_t *pte = walk(pagetable, va, 0);
+
+  if (pte == 0 ||
+      (*pte & PTE_V) == 0 ||
+      (*pte & PTE_U) == 0 ||
+      (*pte & PTE_COW) == 0)
+    return -1;
+
+  uint64 oldpa = PTE2PA(*pte);
+  uint flags = PTE_FLAGS(*pte);
+  char *mem = kalloc(); // new page allocated
+  if (mem == 0)
+    return -1;
+
+  memmove(mem, (char *)oldpa, PGSIZE);
+  flags = (flags | PTE_W) & ~PTE_COW; // new page is copied for new process, so no longer CoW
+  *pte = PA2PTE((uint64)mem) | flags;
+  sfence_vma();
+  kfree((void *)oldpa);
+  return 0;
+}
+
 
 // mark a PTE invalid for user access.
 // used by exec for the user stack guard page.
@@ -360,6 +399,19 @@ copyout(pagetable_t pagetable, uint64 psz, uint64 dstva, char *src, uint64 len)
     }
 
     pte = walk(pagetable, va0, 0);
+
+    if(*pte & PTE_COW){
+      if(cowfault(pagetable, va0)<=0){
+        return -1;
+      }
+
+      pa0 = walkaddr(pagetable, va0);
+      if (pa0 == 0)
+        return -1;
+
+      pte = walk(pagetable, va0, 0);
+    }
+
     // forbid copyout over read-only user text pages.
     if ((*pte & PTE_W) == 0)
       return -1;
@@ -367,7 +419,9 @@ copyout(pagetable_t pagetable, uint64 psz, uint64 dstva, char *src, uint64 len)
     n = PGSIZE - (dstva - va0);
     if (n > len)
       n = len;
-    memmove((void *)(pa0 + (dstva - va0)), src, n);
+
+
+    memmove((void *)(pa0 + (dstva - va0)), src, n); // Can fail due to CoW (fixed higher)
 
     len -= n;
     src += n;

@@ -8,6 +8,10 @@
 #include "spinlock.h"
 #include "riscv.h"
 #include "defs.h"
+#include <functional>
+
+#define NPAGES (PHYSTOP / PGSIZE)
+#define PA_INDEX(pa) ((uint64)(pa) / PGSIZE)
 
 void freerange(void *pa_start, void *pa_end);
 
@@ -23,10 +27,16 @@ struct {
   struct run *freelist;
 } kmem;
 
+struct {
+    struct spinlock lock;
+    int count[NPAGES];
+} refcounts;
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&refcounts.lock, "refcounts");
   freerange(end, (void *)PHYSTOP);
 }
 
@@ -35,8 +45,10 @@ freerange(void *pa_start, void *pa_end)
 {
   char *p;
   p = (char *)PGROUNDUP((uint64)pa_start);
-  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE)
+  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE){
+    refcounts.count[PA_INDEX(p)] = 1;
     kfree(p);
+  }
 }
 
 // Free the page of physical memory pointed at by pa,
@@ -47,13 +59,22 @@ void
 kfree(void *pa)
 {
   struct run *r;
-
-  if (((uint64)pa % PGSIZE) != 0 || (char *)pa < end || (uint64)pa >= PHYSTOP)
+  if (((uint64)pa % PGSIZE) != 0 ||
+      (char *)pa < end ||
+      (uint64)pa >= PHYSTOP)
     panic("kfree");
-
-  // Fill with junk to catch dangling refs.
+  acquire(&refcounts.lock);
+  int index = PA_INDEX(pa);
+  if (refcounts.count[index] <= 0)
+    panic("kfree: invalid refcount");
+  refcounts.count[index]--;
+  if (refcounts.count[index] > 0) {
+    release(&refcounts.lock);
+    return;
+  }
+  release(&refcounts.lock);
+  // Последняя ссылка исчезла.
   memset(pa, 1, PGSIZE);
-
   r = (struct run *)pa;
 
   acquire(&kmem.lock);
@@ -76,7 +97,28 @@ kalloc(void)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if (r)
+  if (r) {
+    acquire(&refcounts.lock);
+    refcounts.count[PA_INDEX(r)] = 1;
+    release(&refcounts.lock);
+
     memset((char *)r, 5, PGSIZE); // fill with junk
+  }
+
   return (void *)r;
+}
+
+void refinc(uint64 pa){
+  if (pa % PGSIZE != 0 ||
+      pa < (uint64)end ||
+      pa >= PHYSTOP)
+    panic("refinc: invalid pa");
+
+  acquire(&refcounts.lock);
+  if(refcounts.count[PA_INDEX(pa)] <=0){
+     panic("refinc: page not allocated");
+  }
+  refcounts.count[PA_INDEX(pa)] ++ ;
+  release(&refcounts.lock);
+
 }
