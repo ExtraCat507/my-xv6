@@ -198,3 +198,15 @@ int            lst_empty(struct list*);
 void           bd_init(void*,void*);
 void           bd_free(void*);
 void           *bd_malloc(uint64);
+
+// e1000.c
+void e1000_init(uint32 *);
+int  e1000_transmit(char *, int);
+void e1000_intr(void);
+
+// pci.c
+void pci_init(void);
+
+// net.c
+void netinit(void);
+void net_rx(char *, int);

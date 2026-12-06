@@ -46,6 +46,20 @@ kvmmake(void)
   // the highest virtual address in the kernel.
   kvmmap(kpgtbl, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
 
+  // PCI Express configuration space (ECAM).
+  kvmmap(kpgtbl,
+         0x30000000L,
+         0x30000000L,
+         0x10000000,
+         PTE_R | PTE_W);
+
+  // E1000 MMIO registers.
+  kvmmap(kpgtbl,
+         0x40000000L,
+         0x40000000L,
+         0x20000,
+         PTE_R | PTE_W);
+
   // allocate and map a kernel stack for each process.
   proc_mapstacks(kpgtbl);
 

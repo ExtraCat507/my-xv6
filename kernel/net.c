@@ -140,7 +140,7 @@ sys_send(void)
 
   char *buf = kalloc();
   if(buf == 0){
-    printf("sys_send: kalloc failed\n");
+    printk("sys_send: kalloc failed\n");
     return -1;
   }
   memset(buf, 0, PGSIZE);
@@ -168,13 +168,18 @@ sys_send(void)
   udp->ulen = htons(len + sizeof(struct udp));
 
   char *payload = (char *)(udp + 1);
-  if(copyin(p->pagetable, payload, bufaddr, len) < 0){
-    kfree(buf);
-    printf("send: copyin failed\n");
-    return -1;
+  if (copyin(p->pagetable, p->sz,
+             payload, bufaddr, len) < 0) {
+      kfree(buf);
+      printk("send: copyin failed\n");
+      return -1;
   }
 
-  e1000_transmit(buf, total);
+  if (e1000_transmit(buf, total) < 0) {
+      kfree(buf);
+      printk("TX ring is full");
+      return -1;
+  }
 
   return 0;
 }
@@ -182,16 +187,16 @@ sys_send(void)
 void
 ip_rx(char *buf, int len)
 {
-  // don't delete this printf; make grade depends on it.
+  // don't delete this printk; make grade depends on it.
   static int seen_ip = 0;
   if(seen_ip == 0)
-    printf("ip_rx: received an IP packet\n");
+    printk("ip_rx: received an IP packet\n");
   seen_ip = 1;
 
   //
   // Your code here.
   //
-  
+
 }
 
 //
@@ -210,7 +215,7 @@ arp_rx(char *inbuf)
     kfree(inbuf);
     return;
   }
-  printf("arp_rx: received an ARP packet\n");
+  printk("arp_rx: received an ARP packet\n");
   seen_arp = 1;
 
   struct eth *ineth = (struct eth *) inbuf;
@@ -219,7 +224,7 @@ arp_rx(char *inbuf)
   char *buf = kalloc();
   if(buf == 0)
     panic("send_arp_reply");
-  
+
   struct eth *eth = (struct eth *) buf;
   memmove(eth->dhost, ineth->shost, ETHADDR_LEN); // ethernet destination = query source
   memmove(eth->shost, local_mac, ETHADDR_LEN); // ethernet source = xv6's ethernet address

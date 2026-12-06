@@ -14,6 +14,7 @@ plicinit(void)
   // set desired IRQ priorities non-zero (otherwise disabled).
   *(uint32 *)(PLIC + UART0_IRQ * 4) = 1;
   *(uint32 *)(PLIC + VIRTIO0_IRQ * 4) = 1;
+  *(uint32 *)(PLIC + E1000_IRQ * 4) = 1;
 }
 
 void
@@ -27,6 +28,9 @@ plicinithart(void)
 
   // set this hart's S-mode priority threshold to 0.
   *(uint32 *)PLIC_SPRIORITY(hart) = 0;
+
+  *(volatile uint32 *)(PLIC_SENABLE(hart) + 4)
+      = 1U << (E1000_IRQ - 32);
 }
 
 // ask the PLIC what interrupt we should serve.

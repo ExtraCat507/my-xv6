@@ -28,6 +28,8 @@ main()
     iinit();            // inode table
     fileinit();         // file table
     virtio_disk_init(); // emulated hard disk
+    netinit();          // net stack init
+    pci_init();         // init PCI and calls kernel/e1000_init()
     userinit();         // first user process
 
     __atomic_store_n(&started, 1, __ATOMIC_RELEASE);
