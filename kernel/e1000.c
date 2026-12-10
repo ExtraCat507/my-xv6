@@ -104,7 +104,31 @@ e1000_transmit(char *buf, int len)
   // return -1 on failure (e.g., there is no descriptor available)
   // so that the caller knows to free buf.
   //
-  printk("transmit");
+  // printk("transmit: %d \n", len);
+
+  acquire(&e1000_lock);
+  uint32 index = regs[E1000_TDT];
+  struct tx_desc *desc = &tx_ring[index];
+
+  if (!(desc->status & E1000_TXD_STAT_DD)) {
+    release(&e1000_lock);
+    return -1;
+  }
+
+  __sync_synchronize();
+  if (desc->addr != 0)
+    kfree((void *)desc->addr);
+
+  desc->addr = (uint64)buf;
+  desc->length = len;
+  desc->cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS;
+  desc->status = 0;
+
+  __sync_synchronize();
+
+  regs[E1000_TDT] = (index + 1) % TX_RING_SIZE;
+
+  release(&e1000_lock);
 
   return 0;
 }
@@ -118,7 +142,40 @@ e1000_recv(void)
   // Check for packets that have arrived from the e1000
   // Create and deliver a buf for each packet (using net_rx()).
   //
-  printk("transmit");
+  // printk("recv");
+  while (1) {
+    acquire(&e1000_lock);
+    uint32 index = (regs[E1000_RDT] + 1) % RX_RING_SIZE;
+    struct rx_desc *desc = &rx_ring[index];
+
+    if (!(desc->status & E1000_RXD_STAT_DD)) {
+      release(&e1000_lock);
+      break;
+    }
+
+    __sync_synchronize();
+    char *buf = (char *)desc->addr;
+    int len = desc->length;
+    char *newbuf = kalloc();
+
+    if (newbuf == 0) {
+      desc->status = 0;
+      __sync_synchronize();
+      regs[E1000_RDT] = index;
+      release(&e1000_lock);
+      continue;
+    }
+
+    desc->addr = (uint64)newbuf;
+    desc->status = 0;
+
+    __sync_synchronize();
+
+    regs[E1000_RDT] = index;
+
+    release(&e1000_lock);
+    net_rx(buf, len);
+  }
 }
 
 void
